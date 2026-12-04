@@ -867,7 +867,12 @@ rfbDefaultSocketRead(rfbClient* client, char* buf, unsigned int len)
 rfbBool
 rfbDefaultSocketWrite(rfbClient* client, const char* buf, unsigned int n)
 {
+#ifdef LIBVNCSERVER_HAVE_POLL
+  struct pollfd pfd;
+  int num;
+#else
   fd_set fds;
+#endif
   int i = 0;
   int j;
 
@@ -889,6 +894,20 @@ rfbDefaultSocketWrite(rfbClient* client, const char* buf, unsigned int n)
               return FALSE;
           }
 
+#ifdef LIBVNCSERVER_HAVE_POLL
+	  pfd.fd = client->sock;
+	  pfd.events = POLLOUT;
+	  pfd.revents = 0;
+
+	  do {
+	    num = poll(&pfd, 1, -1);
+	  } while (num < 0 && errno == EINTR);
+
+	  if (num <= 0 || (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))) {
+	    rfbClientErr("poll\n");
+	    return FALSE;
+	  }
+#else
 	  FD_ZERO(&fds);
 	  FD_SET(client->sock,&fds);
 
@@ -896,6 +915,7 @@ rfbDefaultSocketWrite(rfbClient* client, const char* buf, unsigned int n)
 	    rfbClientErr("select\n");
 	    return FALSE;
 	  }
+#endif
 	  j = 0;
 	} else {
 	  rfbClientErr("write\n");
@@ -920,10 +940,30 @@ rfbDefaultSocketClose(rfbClient* client)
 int
 rfbDefaultSocketWait(rfbClient* client, unsigned int usecs)
 {
+#ifdef LIBVNCSERVER_HAVE_POLL
+  struct pollfd pfd;
+#else
   fd_set fds;
   struct timeval timeout;
+#endif
   int num;
 
+#ifdef LIBVNCSERVER_HAVE_POLL
+  pfd.fd = client->sock;
+  /* no POLLPRI: like select() with only a read set, don't report urgent data,
+     which the next read would not return */
+  pfd.events = POLLIN;
+  pfd.revents = 0;
+
+  /* round up so that a timeout below one millisecond still waits */
+  num = poll(&pfd, 1, (int)(usecs / 1000 + (usecs % 1000 ? 1 : 0)));
+  if (num > 0 && !(pfd.revents & POLLIN)) {
+    /* POLLERR/POLLNVAL, or POLLHUP without data left to read (with data, the
+       next read returns it and then reports the end of the stream) */
+    errno = (pfd.revents & POLLNVAL) ? EBADF : ECONNRESET;
+    num = -1;
+  }
+#else
   timeout.tv_sec=(usecs/1000000);
   timeout.tv_usec=(usecs%1000000);
 
@@ -931,6 +971,7 @@ rfbDefaultSocketWait(rfbClient* client, unsigned int usecs)
   FD_SET(client->sock,&fds);
 
   num=select(client->sock+1, &fds, NULL, NULL, &timeout);
+#endif
   if(num<0) {
 #ifdef WIN32
     errno=WSAGetLastError();

@@ -24,6 +24,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <string.h>
 
 #include "sockets.h"
@@ -66,6 +67,32 @@ int sock_set_tcp_nodelay(rfbSocket sock)
 
 rfbBool sock_wait_for_connected(int socket, unsigned int timeout_seconds)
 {
+#ifdef LIBVNCSERVER_HAVE_POLL
+  struct pollfd pfd;
+  int timeout_ms;
+
+  if(socket == RFB_INVALID_SOCKET) {
+      errno = EBADF;
+      return FALSE;
+  }
+
+  pfd.fd = socket;
+  /* a non-blocking connect() is complete when the socket becomes writable;
+     waiting for readability only works with servers that speak first and
+     times out e.g. with RFB repeaters */
+  pfd.events = POLLOUT;
+  pfd.revents = 0;
+
+  timeout_ms = timeout_seconds > INT_MAX/1000 ? INT_MAX : (int)(timeout_seconds*1000);
+
+  if (poll(&pfd, 1, timeout_ms)==1) {
+    /* A failed connect() is reported with POLLERR and by SO_ERROR below.
+       POLLHUP alone is not a failure: some systems also set it when the
+       peer has closed an established connection already, where the data
+       it sent before is still to be read. */
+    if (pfd.revents & (POLLERR | POLLNVAL))
+      return FALSE;
+#else
   fd_set writefds;
   fd_set exceptfds;
   struct timeval timeout;
@@ -86,7 +113,9 @@ rfbBool sock_wait_for_connected(int socket, unsigned int timeout_seconds)
 #ifdef WIN32
     if (FD_ISSET(socket, &exceptfds))
       return FALSE;
-#else
+#endif
+#endif
+#ifndef WIN32
     int so_error;
     socklen_t len = sizeof so_error;
     getsockopt(socket, SOL_SOCKET, SO_ERROR, &so_error, &len);

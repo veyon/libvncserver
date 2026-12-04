@@ -21,6 +21,10 @@
 #include <stdio.h>
 #include <rfb/rfbclient.h>
 #include <errno.h>
+#include <limits.h>
+#ifdef LIBVNCSERVER_HAVE_POLL
+#include <poll.h>
+#endif
 
 #include <openssl/err.h>
 #include <openssl/ssl.h>
@@ -169,22 +173,36 @@ InitializeTLS(void)
 static int sock_read_ready(SSL *ssl, uint32_t ms)
 {
 	int r = 0;
+#ifdef LIBVNCSERVER_HAVE_POLL
+	struct pollfd pfd;
+#else
 	fd_set fds;
 	struct timeval tv;
 
 	FD_ZERO(&fds);
+#endif
 
         if(SSL_get_fd(ssl) == RFB_INVALID_SOCKET) {
             errno = EBADF;
             return -1;
         }
 
+#ifdef LIBVNCSERVER_HAVE_POLL
+	pfd.fd = SSL_get_fd(ssl);
+	pfd.events = POLLIN;
+	pfd.revents = 0;
+
+	/* as with select(), a closed or failed connection counts as ready:
+	   the next read reports it */
+	r = poll(&pfd, 1, ms > INT_MAX ? INT_MAX : (int)ms);
+#else
 	FD_SET(SSL_get_fd(ssl), &fds);
 
 	tv.tv_sec = ms / 1000;
 	tv.tv_usec = (ms % 1000) * 1000;
 	
 	r = select (SSL_get_fd(ssl) + 1, &fds, NULL, NULL, &tv); 
+#endif
 
 	return r;
 }

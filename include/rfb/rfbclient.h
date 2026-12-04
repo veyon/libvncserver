@@ -846,7 +846,9 @@ extern rfbBool SameMachine(rfbSocket sock);
  * will return.
  * @param client The client to cause to wait until a message is received
  * @param usecs The timeout in microseconds
- * @return the return value of the underlying select() call
+ * @return a value greater than 0 if there is something to read (which can
+ * also be the end of the connection), 0 if the timeout elapsed, and less
+ * than 0 on error
  */
 extern int WaitForMessage(rfbClient* client,unsigned int usecs);
 
