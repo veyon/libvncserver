@@ -84,6 +84,18 @@ int sock_set_tcp_nodelay(rfbSocket sock);
 
 
 /*
+   Check whether a socket or pipe descriptor can be used with select().
+   On systems where fd_set is a bitmask indexed by the descriptor value,
+   FD_SET() on a descriptor >= FD_SETSIZE writes past the fd_set, so such
+   descriptors must be refused. On Windows, fd_set is an array of handles
+   and any socket fits.
+   Returns TRUE if it fits, FALSE (with errno set) otherwise. If log is not
+   NULL, a refusal is logged with it.
+ */
+rfbBool sock_fits_select(rfbSocket sock, void (*log)(const char *format, ...));
+
+
+/*
    Wait for a socket to become connected.
    Returns TRUE if socket connected in time, FALSE if otherwise.
 */

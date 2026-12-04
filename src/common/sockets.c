@@ -64,6 +64,28 @@ int sock_set_tcp_nodelay(rfbSocket sock)
 }
 
 
+rfbBool sock_fits_select(rfbSocket sock, void (*log)(const char *format, ...))
+{
+#ifdef WIN32
+  (void)sock;
+  (void)log;
+  return TRUE;
+#else
+  if (sock == RFB_INVALID_SOCKET || sock < 0) {
+    errno = EBADF;
+    return FALSE;
+  }
+  if (sock >= FD_SETSIZE) {
+    if (log)
+      log("Descriptor %d is too large for select(), FD_SETSIZE is %d\n", (int)sock, (int)FD_SETSIZE);
+    errno = EMFILE;
+    return FALSE;
+  }
+  return TRUE;
+#endif
+}
+
+
 rfbBool sock_wait_for_connected(int socket, unsigned int timeout_seconds)
 {
   fd_set writefds;
@@ -77,6 +99,9 @@ rfbBool sock_wait_for_connected(int socket, unsigned int timeout_seconds)
       errno = EBADF;
       return FALSE;
   }
+
+  if(!sock_fits_select(socket, NULL))
+      return FALSE;
 
   FD_ZERO(&writefds);
   FD_SET(socket, &writefds);

@@ -310,6 +310,11 @@ ConnectClientToTcpAddrWithTimeout(unsigned int host, int port, unsigned int time
     return RFB_INVALID_SOCKET;
   }
 
+  if (!sock_fits_select(sock, rfbClientErr)) {
+    rfbCloseSocket(sock);
+    return RFB_INVALID_SOCKET;
+  }
+
   if (!SetNonBlocking(sock))
     return FALSE;
 
@@ -372,6 +377,12 @@ ConnectClientToTcpAddr6WithTimeout(const char *hostname, int port, unsigned int 
   while (res)
   {
     sock = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+    if (sock != RFB_INVALID_SOCKET && !sock_fits_select(sock, rfbClientErr)) {
+      /* the next socket() would return the same descriptor, so give up */
+      rfbCloseSocket(sock);
+      sock = RFB_INVALID_SOCKET;
+      break;
+    }
     if (sock != RFB_INVALID_SOCKET)
     {
       if (SetNonBlocking(sock)) {
@@ -451,6 +462,11 @@ ConnectClientToUnixSockWithTimeout(const char *sockFile, unsigned int timeout)
   sock = socket(AF_UNIX, SOCK_STREAM, 0);
   if (sock == RFB_INVALID_SOCKET) {
     rfbClientErr("ConnectToUnixSock: socket (%s)\n",strerror(errno));
+    return RFB_INVALID_SOCKET;
+  }
+
+  if (!sock_fits_select(sock, rfbClientErr)) {
+    rfbCloseSocket(sock);
     return RFB_INVALID_SOCKET;
   }
 
@@ -615,6 +631,11 @@ ListenAtTcpPortAndAddress(int port, const char *address)
   freeaddrinfo(servinfo);
 #endif
 
+  if (!sock_fits_select(sock, rfbClientErr)) {
+    rfbCloseSocket(sock);
+    return RFB_INVALID_SOCKET;
+  }
+
   if (listen(sock, 5) < 0) {
     rfbClientErr("ListenAtTcpPort: listen\n");
     rfbCloseSocket(sock);
@@ -639,6 +660,11 @@ AcceptTcpConnection(rfbSocket listenSock)
   sock = accept(listenSock, (struct sockaddr *) &addr, &addrlen);
   if (sock == RFB_INVALID_SOCKET) {
     rfbClientErr("AcceptTcpConnection: accept\n");
+    return RFB_INVALID_SOCKET;
+  }
+
+  if (!sock_fits_select(sock, rfbClientErr)) {
+    rfbCloseSocket(sock);
     return RFB_INVALID_SOCKET;
   }
 
@@ -871,6 +897,8 @@ rfbDefaultSocketWrite(rfbClient* client, const char* buf, unsigned int n)
               rfbClientErr("socket invalid\n");
               return FALSE;
           }
+          if (!sock_fits_select(client->sock, rfbClientErr))
+              return FALSE;
 
 	  FD_ZERO(&fds);
 	  FD_SET(client->sock,&fds);
@@ -909,6 +937,9 @@ rfbDefaultSocketWait(rfbClient* client, unsigned int usecs)
 
   timeout.tv_sec=(usecs/1000000);
   timeout.tv_usec=(usecs%1000000);
+
+  if (!sock_fits_select(client->sock, rfbClientErr))
+    return -1;
 
   FD_ZERO(&fds);
   FD_SET(client->sock,&fds);
