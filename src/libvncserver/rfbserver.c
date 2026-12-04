@@ -370,6 +370,12 @@ rfbNewTCPOrUDPClient(rfbScreenInfoPtr rfbScreen,
     socklen_t addrlen = sizeof(addr);
     rfbProtocolExtension* extension;
 
+    if (!isUDP && !sock_fits_select(sock, rfbErr)) {
+        rfbErr("rfbNewClient: refusing client\n");
+        rfbCloseSocket(sock);
+        return NULL;
+    }
+
     cl = (rfbClientPtr)calloc(sizeof(rfbClientRec),1);
 
     if (!cl)

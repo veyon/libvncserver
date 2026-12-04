@@ -541,7 +541,8 @@ clientInput(void *data)
 	FD_ZERO(&rfds);
 	FD_SET(cl->sock, &rfds);
 #ifndef WIN32
-	FD_SET(cl->pipe_notify_client_thread[0], &rfds);
+	if (cl->pipe_notify_client_thread[0] != -1)
+	    FD_SET(cl->pipe_notify_client_thread[0], &rfds);
 #endif
 	FD_ZERO(&efds);
 	FD_SET(cl->sock, &efds);
@@ -573,7 +574,7 @@ clientInput(void *data)
         }
 
 #ifndef WIN32
-	if (FD_ISSET(cl->pipe_notify_client_thread[0], &rfds))
+	if (cl->pipe_notify_client_thread[0] != -1 && FD_ISSET(cl->pipe_notify_client_thread[0], &rfds))
 	{
 	    /* Reset the pipe */
 	    char buf;
@@ -649,7 +650,8 @@ listenerRun(void *data)
 	if(rfbListenSocketIsListening(screen->listen6Sock))
 	  FD_SET(screen->listen6Sock, &listen_fds);
 #ifndef WIN32
-	FD_SET(screen->pipe_notify_listener_thread[0], &listen_fds);
+	if (screen->pipe_notify_listener_thread[0] != -1)
+	    FD_SET(screen->pipe_notify_listener_thread[0], &listen_fds);
 	screen->maxFd = rfbMax(screen->maxFd, screen->pipe_notify_listener_thread[0]);
 #endif
 
@@ -663,7 +665,7 @@ listenerRun(void *data)
         }
 
 #ifndef WIN32
-	if (FD_ISSET(screen->pipe_notify_listener_thread[0], &listen_fds))
+	if (screen->pipe_notify_listener_thread[0] != -1 && FD_ISSET(screen->pipe_notify_listener_thread[0], &listen_fds))
 	{
 	    /* Reset the pipe */
 	    char buf;
@@ -728,6 +730,14 @@ rfbStartOnHoldClient(rfbClientPtr cl)
     if(cl->screen->backgroundLoop) {
 #ifndef WIN32
         if (pipe(cl->pipe_notify_client_thread) == -1) {
+            cl->pipe_notify_client_thread[0] = -1;
+            cl->pipe_notify_client_thread[1] = -1;
+        } else if (cl->pipe_notify_client_thread[0] >= FD_SETSIZE) {
+            /* can't be select()ed on; clientInput() then relies on its timeout */
+            rfbErr("rfbStartOnHoldClient: notify pipe descriptor %d is too large for select(), FD_SETSIZE is %d, not using it\n",
+                   cl->pipe_notify_client_thread[0], (int)FD_SETSIZE);
+            close(cl->pipe_notify_client_thread[0]);
+            close(cl->pipe_notify_client_thread[1]);
             cl->pipe_notify_client_thread[0] = -1;
             cl->pipe_notify_client_thread[1] = -1;
         }
@@ -1396,6 +1406,14 @@ void rfbRunEventLoop(rfbScreenInfoPtr screen, long usec, rfbBool runInBackground
        screen->backgroundLoop = TRUE;
 #ifndef WIN32
         if (pipe(screen->pipe_notify_listener_thread) == -1) {
+            screen->pipe_notify_listener_thread[0] = -1;
+            screen->pipe_notify_listener_thread[1] = -1;
+        } else if (screen->pipe_notify_listener_thread[0] >= FD_SETSIZE) {
+            /* can't be select()ed on; listenerRun() then relies on its timeout */
+            rfbErr("rfbRunEventLoop: notify pipe descriptor %d is too large for select(), FD_SETSIZE is %d, not using it\n",
+                   screen->pipe_notify_listener_thread[0], (int)FD_SETSIZE);
+            close(screen->pipe_notify_listener_thread[0]);
+            close(screen->pipe_notify_listener_thread[1]);
             screen->pipe_notify_listener_thread[0] = -1;
             screen->pipe_notify_listener_thread[1] = -1;
         }
