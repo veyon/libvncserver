@@ -27,6 +27,7 @@
 #include <openssl/x509.h>
 #include <openssl/rand.h>
 
+#include "sockets.h"
 #include "tls.h"
 
 #ifdef _MSC_VER
@@ -178,6 +179,9 @@ static int sock_read_ready(SSL *ssl, uint32_t ms)
             errno = EBADF;
             return -1;
         }
+
+        if(!sock_fits_select(SSL_get_fd(ssl), rfbClientErr))
+            return -1;
 
 	FD_SET(SSL_get_fd(ssl), &fds);
 
