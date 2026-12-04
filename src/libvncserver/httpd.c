@@ -255,6 +255,12 @@ rfbHttpCheckFds(rfbScreenInfoPtr rfbScreen)
 	    }
 	}
 
+	if (!sock_fits_select(rfbScreen->httpSock, rfbErr)) {
+	    rfbCloseSocket(rfbScreen->httpSock);
+	    rfbScreen->httpSock=RFB_INVALID_SOCKET;
+	    return;
+	}
+
 #ifdef USE_LIBWRAP
 	char host[1024];
 #ifdef LIBVNCSERVER_IPv6

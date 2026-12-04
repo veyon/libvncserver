@@ -370,6 +370,15 @@ rfbNewTCPOrUDPClient(rfbScreenInfoPtr rfbScreen,
     socklen_t addrlen = sizeof(addr);
     rfbProtocolExtension* extension;
 
+#ifndef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+    /* the fuzzer passes a fake descriptor, which never gets into an fd_set (see below) */
+    if (!isUDP && !sock_fits_select(sock, rfbErr)) {
+        rfbErr("rfbNewClient: refusing client\n");
+        rfbCloseSocket(sock);
+        return NULL;
+    }
+#endif
+
     cl = (rfbClientPtr)calloc(sizeof(rfbClientRec),1);
 
     if (!cl)

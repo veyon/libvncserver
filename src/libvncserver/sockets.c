@@ -193,6 +193,13 @@ rfbInitSockets(rfbScreenInfoPtr rfbScreen)
 #endif
 
     if (rfbScreen->inetdSock != RFB_INVALID_SOCKET) {
+        if(!sock_fits_select(rfbScreen->inetdSock, rfbErr)) {
+	    /* rfbShutdownSockets() must not FD_CLR() or close it again */
+	    rfbCloseSocket(rfbScreen->inetdSock);
+	    rfbScreen->inetdSock = RFB_INVALID_SOCKET;
+	    return;
+	}
+
         if(!rfbSetNonBlocking(rfbScreen->inetdSock))
 	    return;
 
@@ -1184,6 +1191,10 @@ rfbListenOnTCPPort(int port,
     if ((sock = socket(AF_INET, SOCK_STREAM, 0)) == RFB_INVALID_SOCKET) {
 	return RFB_INVALID_SOCKET;
     }
+    if (!sock_fits_select(sock, rfbErr)) {
+	rfbCloseSocket(sock);
+	return RFB_INVALID_SOCKET;
+    }
     if (setsockopt(sock, SOL_SOCKET, SO_REUSEADDR,
 		   (const char *)&one, sizeof(one)) < 0) {
 	rfbCloseSocket(sock);
@@ -1233,6 +1244,12 @@ rfbListenOnTCP6Port(int port,
         if ((sock = socket(p->ai_family, p->ai_socktype, p->ai_protocol)) < 0) {
             continue;
         }
+
+	if (!sock_fits_select(sock, rfbErr)) {
+	  rfbCloseSocket(sock);
+	  freeaddrinfo(servinfo);
+	  return RFB_INVALID_SOCKET;
+	}
 
 #ifdef IPV6_V6ONLY
 	/* we have separate IPv4 and IPv6 sockets since some OS's do not support dual binding */
@@ -1305,6 +1322,13 @@ rfbConnectToTcpAddr(char *host,
         if ((sock = socket(p->ai_family, p->ai_socktype, p->ai_protocol)) == RFB_INVALID_SOCKET)
             continue;
 
+	if (!sock_fits_select(sock, rfbErr)) {
+	    /* the next socket() would return the same descriptor, so give up */
+	    rfbCloseSocket(sock);
+	    p = NULL;
+	    break;
+	}
+
 	if (sock_set_nonblocking(sock, TRUE, rfbErr)) {
 	    if (connect(sock, p->ai_addr, p->ai_addrlen) == 0) {
 		break;
@@ -1354,6 +1378,11 @@ rfbConnectToTcpAddr(char *host,
 	return RFB_INVALID_SOCKET;
     }
 
+    if (!sock_fits_select(sock, rfbErr)) {
+	rfbCloseSocket(sock);
+	return RFB_INVALID_SOCKET;
+    }
+
     if (!sock_set_nonblocking(sock, TRUE, rfbErr)) {
 	rfbCloseSocket(sock);
 	return RFB_INVALID_SOCKET;
@@ -1393,6 +1422,10 @@ rfbListenOnUDPPort(int port,
     addr.sin_addr.s_addr = iface;
 
     if ((sock = socket(AF_INET, SOCK_DGRAM, 0)) == RFB_INVALID_SOCKET) {
+	return RFB_INVALID_SOCKET;
+    }
+    if (!sock_fits_select(sock, rfbErr)) {
+	rfbCloseSocket(sock);
 	return RFB_INVALID_SOCKET;
     }
     if (setsockopt(sock, SOL_SOCKET, SO_REUSEADDR,
